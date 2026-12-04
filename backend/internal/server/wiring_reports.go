@@ -9,8 +9,8 @@ import (
 )
 
 // following builds the modules that follow how the business goes rather
-// than run it: the reports, the users' comments and the getting-started
-// checklist. It returns their routes.
+// than run it: the reports, the users' comments, the getting-started
+// checklist and the export of all the data. It returns their routes.
 func (w *wiring) following(sell sellingModules) ([]func(*http.ServeMux), error) {
 	reportsModule, err := w.reports(sell.receivables)
 	if err != nil {
@@ -24,8 +24,13 @@ func (w *wiring) following(sell sellingModules) ([]func(*http.ServeMux), error) 
 	if err != nil {
 		return nil, err
 	}
+	exportModule, err := w.dataExport()
+	if err != nil {
+		return nil, err
+	}
 	return []func(*http.ServeMux){
 		reportsModule.RegisterRoutes, feedbackModule.RegisterRoutes, onboardingModule.RegisterRoutes,
+		exportModule.RegisterRoutes,
 	}, nil
 }
 

@@ -32,9 +32,11 @@ type Deps struct {
 	Resets      domain.PasswordResetRepository
 	Directory   domain.LoginDirectory
 	Demo        domain.DemoTenantRepository
-	Hasher      domain.PasswordHasher
-	Issuer      AccessTokenIssuer
-	Setup       TenantSetup
+	// Closures finds and deletes the tenants whose closure is due.
+	Closures domain.ClosedTenantRepository
+	Hasher   domain.PasswordHasher
+	Issuer   AccessTokenIssuer
+	Setup    TenantSetup
 	// Permissions is the role → permission matrix; Modules, the active
 	// modules of each tenant.
 	Permissions *domain.PermissionMatrix
@@ -81,12 +83,14 @@ type Service struct {
 	invitations    metric.Int64Counter
 	passwordResets metric.Int64Counter
 	rejected       metric.Int64Counter
+	closures       metric.Int64Counter
+	tenantsPurged  metric.Int64Counter
 }
 
 // NewService builds a Service. It fails if a required dependency is missing
 // or a metric instrument cannot be created.
 func NewService(d Deps) (*Service, error) {
-	if usecase.AnyNil(d.Tenants, d.Users, d.Tokens, d.ExpiredTokens, d.Invitations, d.Resets, d.Directory, d.Demo, d.Hasher, d.Issuer, d.Setup,
+	if usecase.AnyNil(d.Tenants, d.Users, d.Tokens, d.ExpiredTokens, d.Invitations, d.Resets, d.Directory, d.Demo, d.Closures, d.Hasher, d.Issuer, d.Setup,
 		d.Permissions, d.Modules, d.Flags, d.Pseudonyms, d.IPLimiter, d.EmailLimiter, d.DemoLimiter, d.SignupLimiter, d.Audit, d.Tx) {
 		return nil, errors.New("identity: missing service dependency")
 	}
@@ -117,6 +121,10 @@ func NewService(d Deps) (*Service, error) {
 			"Password reset links, by result (issued, completed).", "{reset}"),
 		usecase.Counter(&s.rejected, "cuadra.identity.sessions_rejected",
 			"Requests with a valid access token of a user that is no longer active, by reason.", "{request}"),
+		usecase.Counter(&s.closures, "cuadra.identity.closures",
+			"Account closures, by action (requested, canceled).", "{closure}"),
+		usecase.Counter(&s.tenantsPurged, "cuadra.identity.tenants_purged",
+			"Tenants deleted after their closure's grace period.", "{tenant}"),
 	)
 	if err != nil {
 		return nil, err

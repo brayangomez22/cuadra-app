@@ -20,10 +20,11 @@ type fakeTenants struct {
 }
 
 func cloneTenant(t *domain.Tenant) *domain.Tenant {
+	closure, _ := t.Closure()
 	c, err := domain.RehydrateTenant(domain.TenantSnapshot{
 		ID: t.ID(), Name: t.Name(), NIT: t.NIT(), Status: t.Status(), BusinessTemplate: t.BusinessTemplate(),
 		DefaultTaxRate: t.DefaultTaxRate(), Contact: t.Contact(), Demo: t.IsDemo(), CreatedAt: t.CreatedAt(),
-		AnalyticsConsent: t.AnalyticsConsent(),
+		AnalyticsConsent: t.AnalyticsConsent(), Closure: closure,
 	})
 	if err != nil {
 		panic(err)

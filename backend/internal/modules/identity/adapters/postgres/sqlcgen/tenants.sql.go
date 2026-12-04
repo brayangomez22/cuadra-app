@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 )
 
@@ -54,25 +55,28 @@ func (q *Queries) CreateTenant(ctx context.Context, arg CreateTenantParams) erro
 
 const getTenant = `-- name: GetTenant :one
 SELECT id, name, nit, status, business_template, default_tax_rate, address, city, phone, municipality_code, demo, created_at,
-       analytics_consent
+       analytics_consent, closure_requested_at, closure_requested_by, purge_after
 FROM tenants
 WHERE id = $1
 `
 
 type GetTenantRow struct {
-	ID               uuid.UUID
-	Name             string
-	Nit              string
-	Status           string
-	BusinessTemplate string
-	DefaultTaxRate   decimal.Decimal
-	Address          string
-	City             string
-	Phone            string
-	MunicipalityCode *string
-	Demo             bool
-	CreatedAt        time.Time
-	AnalyticsConsent bool
+	ID                 uuid.UUID
+	Name               string
+	Nit                string
+	Status             string
+	BusinessTemplate   string
+	DefaultTaxRate     decimal.Decimal
+	Address            string
+	City               string
+	Phone              string
+	MunicipalityCode   *string
+	Demo               bool
+	CreatedAt          time.Time
+	AnalyticsConsent   bool
+	ClosureRequestedAt *time.Time
+	ClosureRequestedBy pgtype.UUID
+	PurgeAfter         *time.Time
 }
 
 func (q *Queries) GetTenant(ctx context.Context, id uuid.UUID) (GetTenantRow, error) {
@@ -92,6 +96,9 @@ func (q *Queries) GetTenant(ctx context.Context, id uuid.UUID) (GetTenantRow, er
 		&i.Demo,
 		&i.CreatedAt,
 		&i.AnalyticsConsent,
+		&i.ClosureRequestedAt,
+		&i.ClosureRequestedBy,
+		&i.PurgeAfter,
 	)
 	return i, err
 }
@@ -99,20 +106,25 @@ func (q *Queries) GetTenant(ctx context.Context, id uuid.UUID) (GetTenantRow, er
 const updateTenant = `-- name: UpdateTenant :execrows
 UPDATE tenants
 SET name = $2, status = $3, default_tax_rate = $4, address = $5, city = $6, phone = $7,
-    municipality_code = $8, analytics_consent = $9
+    municipality_code = $8, analytics_consent = $9,
+    closure_requested_at = $10, closure_requested_by = $11,
+    purge_after = $12
 WHERE id = $1
 `
 
 type UpdateTenantParams struct {
-	ID               uuid.UUID
-	Name             string
-	Status           string
-	DefaultTaxRate   decimal.Decimal
-	Address          string
-	City             string
-	Phone            string
-	MunicipalityCode *string
-	AnalyticsConsent bool
+	ID                 uuid.UUID
+	Name               string
+	Status             string
+	DefaultTaxRate     decimal.Decimal
+	Address            string
+	City               string
+	Phone              string
+	MunicipalityCode   *string
+	AnalyticsConsent   bool
+	ClosureRequestedAt *time.Time
+	ClosureRequestedBy pgtype.UUID
+	PurgeAfter         *time.Time
 }
 
 func (q *Queries) UpdateTenant(ctx context.Context, arg UpdateTenantParams) (int64, error) {
@@ -126,6 +138,9 @@ func (q *Queries) UpdateTenant(ctx context.Context, arg UpdateTenantParams) (int
 		arg.Phone,
 		arg.MunicipalityCode,
 		arg.AnalyticsConsent,
+		arg.ClosureRequestedAt,
+		arg.ClosureRequestedBy,
+		arg.PurgeAfter,
 	)
 	if err != nil {
 		return 0, err

@@ -128,9 +128,10 @@ func (s *Service) findToken(ctx context.Context, raw string) (*domain.RefreshTok
 	return s.Tokens.GetByHash(ctx, tenantID, hash)
 }
 
-// activeProfile loads an active user and its active tenant. It returns
-// domain.ErrUserNotFound for a missing or inactive user and
-// domain.ErrTenantSuspended for a suspended tenant.
+// activeProfile loads an active user and its tenant, if it admits them. It
+// returns domain.ErrUserNotFound for a missing or inactive user and
+// domain.ErrTenantSuspended for a tenant suspended, or closing when they are
+// not its owner.
 func (s *Service) activeProfile(ctx context.Context, tenantID, userID uuid.UUID) (Profile, error) {
 	user, err := s.Users.GetByID(ctx, tenantID, userID)
 	if err != nil {
@@ -143,8 +144,8 @@ func (s *Service) activeProfile(ctx context.Context, tenantID, userID uuid.UUID)
 	if err != nil {
 		return Profile{}, err
 	}
-	if !tenant.IsActive() {
-		return Profile{}, domain.ErrTenantSuspended
+	if err := tenant.Admits(user.Role()); err != nil {
+		return Profile{}, err
 	}
 	return s.profile(ctx, user, tenant)
 }

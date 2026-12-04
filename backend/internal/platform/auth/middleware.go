@@ -47,6 +47,9 @@ type Requirement struct {
 	Public bool
 	// Permission, when set, must be granted by the caller's role.
 	Permission string
+	// WhileClosing operations stay open while the caller's tenant is
+	// closing (x-allowed-while-closing).
+	WhileClosing bool
 }
 
 // Policy returns the requirement of the operation a request is routed to;
@@ -59,19 +62,37 @@ type Policy func(r *http.Request) (req Requirement, ok bool)
 func Enforce(policy Policy, v Verifier, s Sessions, can Authorizer, log *slog.Logger) func(http.Handler) http.Handler {
 	requireAuth := RequireAuth(v, s, log)
 	return func(next http.Handler) http.Handler {
-		authenticated := requireAuth(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			req, ok := policy(r)
 			switch {
 			case ok && req.Public:
 				next.ServeHTTP(w, r)
 			case req.Permission == "":
-				authenticated.ServeHTTP(w, r)
+				requireAuth(whileClosing(req, next)).ServeHTTP(w, r)
 			default:
-				requireAuth(RequirePermission(can, req.Permission, log)(next)).ServeHTTP(w, r)
+				requireAuth(whileClosing(req, RequirePermission(can, req.Permission, log)(next))).ServeHTTP(w, r)
 			}
 		})
 	}
+}
+
+// closingMessage is what a closing tenant's owner reads on an operation
+// that the closure closed.
+const closingMessage = "La cuenta de su empresa se está cerrando: solo puede descargar sus datos o cancelar el cierre."
+
+// whileClosing rejects (403 account_closing) the requests of a closing
+// tenant to operations not marked WhileClosing. It runs after RequireAuth.
+func whileClosing(req Requirement, next http.Handler) http.Handler {
+	if req.WhileClosing {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if p, ok := PrincipalFrom(r.Context()); ok && p.Closing {
+			httpx.WriteError(w, http.StatusForbidden, "account_closing", closingMessage)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // RequireAuth rejects requests without a valid Bearer access token, or whose

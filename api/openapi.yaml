@@ -86,6 +86,11 @@ tags:
     description: |
       Comentarios que los usuarios envían desde la app («Danos tu opinión»), con la pantalla y la versión. Cualquier
       usuario con sesión puede enviar uno; el equipo de Cuadra recibe un aviso.
+  - name: data-export
+    description: |
+      Exportación completa de los datos de la empresa: un ZIP con un CSV por tipo de dato y los XML y PDF de sus
+      documentos electrónicos, generado en segundo plano. Solo el dueño la pide y la descarga, también mientras la
+      cuenta se está cerrando. El ZIP se puede descargar durante 7 días.
   - name: onboarding
     description: |
       Lista de primeros pasos de una empresa nueva, calculada con sus datos reales y no con clics. Los pasos salen de su
@@ -418,8 +423,11 @@ paths:
     get:
       tags: [auth]
       operationId: getMe
+      x-allowed-while-closing: true
       summary: Usuario actual
-      description: El usuario autenticado, su empresa y sus permisos.
+      description: |
+        El usuario autenticado, su empresa y sus permisos. Mientras la cuenta se cierra, solo el dueño entra y
+        `account_closure` dice cuándo se borran los datos.
       responses:
         "200":
           description: El usuario autenticado.
@@ -1059,6 +1067,230 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "422":
           description: El comentario está vacío (`invalid_feedback`), o la pantalla o la versión no son válidas.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/tenant/closure:
+    post:
+      tags: [tenant]
+      operationId: requestTenantClosure
+      x-permission: account:close
+      summary: Cerrar la cuenta de la empresa
+      description: |
+        Empieza el cierre de la cuenta. Desde ese momento solo el dueño puede entrar, y solo para descargar sus datos
+        (`/data-exports`) o cancelar el cierre; los demás usuarios pierden el acceso en su siguiente request. Pasados 30
+        días se borran todos los datos de la empresa, incluidos sus documentos electrónicos: la ley obliga al comerciante
+        a conservarlos, por eso debe descargarlos antes. Pide escribir el nombre de la empresa y la contraseña del dueño,
+        cuyos intentos cuentan en el mismo límite que el ingreso. Una empresa de demostración no se puede cerrar.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TenantClosureRequest"
+      responses:
+        "200":
+          description: El cierre quedó en curso.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantClosure"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: El usuario no es el dueño (`forbidden` o `closure_owner_only`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: |
+            La cuenta ya se está cerrando (`already_closing`), la empresa está suspendida (`tenant_suspended`) o es de
+            demostración (`demo_tenant_closure`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: |
+            El nombre escrito no es el de la empresa (`closure_confirmation_mismatch`) o la contraseña no es la del dueño
+            (`wrong_password`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Demasiados intentos (`code` = `too_many_requests`).
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de intentar de nuevo.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [tenant]
+      operationId: cancelTenantClosure
+      x-permission: account:close
+      x-allowed-while-closing: true
+      summary: Cancelar el cierre de la cuenta
+      description: La empresa vuelve a estar activa con todos sus datos, y sus usuarios recuperan el acceso.
+      responses:
+        "204":
+          description: El cierre quedó cancelado.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: La cuenta no se está cerrando (`not_closing`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/data-exports:
+    get:
+      tags: [data-export]
+      operationId: listDataExports
+      x-permission: data:export
+      x-allowed-while-closing: true
+      summary: Ver las exportaciones de datos
+      description: Las últimas exportaciones de la empresa, la más reciente primero.
+      responses:
+        "200":
+          description: Las exportaciones.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataExportList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [data-export]
+      operationId: requestDataExport
+      x-permission: data:export
+      x-allowed-while-closing: true
+      summary: Exportar todos los datos
+      description: |
+        Pide una exportación completa, que se genera en segundo plano: queda `pending` y pasa a `ready` (o `failed`).
+        No incluye contraseñas, sesiones, enlaces de invitación ni el token del proveedor tecnológico.
+      responses:
+        "202":
+          description: La exportación quedó en cola.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataExport"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: Ya hay una exportación generándose (`export_in_progress`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/data-exports/{exportId}/link:
+    post:
+      tags: [data-export]
+      operationId: createDataExportLink
+      x-permission: data:export
+      x-allowed-while-closing: true
+      summary: Pedir el enlace de descarga
+      description: |
+        Un enlace firmado para descargar el ZIP, válido 15 minutos. El navegador lo abre directamente, sin la sesión;
+        cuando vence se pide otro.
+      parameters:
+        - $ref: "#/components/parameters/ExportId"
+      responses:
+        "200":
+          description: El enlace de descarga.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataExportLink"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/DataExportNotFound"
+        "409":
+          description: La exportación se está generando o falló (`export_not_ready`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "410":
+          description: La exportación venció (`export_expired`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/data-exports/download:
+    get:
+      tags: [data-export]
+      operationId: downloadDataExport
+      security: []
+      summary: Descargar una exportación
+      description: |
+        Descarga el ZIP con el enlace firmado de `createDataExportLink`. No pide sesión: el enlace dice de qué empresa
+        y qué exportación es, y vence a los 15 minutos.
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+      responses:
+        "200":
+          description: El ZIP de la exportación.
+          headers:
+            Content-Disposition:
+              description: El nombre del archivo (`cuadra-datos-AAAA-MM-DD.zip`).
+              schema:
+                type: string
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: El enlace no es válido (`invalid_link`) o la exportación no existe (`export_not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "410":
+          description: El enlace venció (`link_expired`) o la exportación venció (`export_expired`).
           content:
             application/json:
               schema:
@@ -5491,6 +5723,13 @@ components:
         type: integer
         minimum: 0
         default: 0
+    ExportId:
+      name: exportId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     ImportId:
       name: importId
       in: path
@@ -5643,6 +5882,12 @@ components:
         maxLength: 200
 
   responses:
+    DataExportNotFound:
+      description: La exportación no existe (`export_not_found`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
     InvalidPeriod:
       description: |
         El periodo no es válido (`invalid_period`: el último día es anterior al primero, pasa de 366 días o la hora de
@@ -6366,6 +6611,71 @@ components:
           example: 900
         user:
           $ref: "#/components/schemas/Me"
+    TenantClosureRequest:
+      type: object
+      required: [company_name, password]
+      properties:
+        company_name:
+          type: string
+          maxLength: 200
+          description: El nombre de la empresa, escrito para confirmar (sin distinguir mayúsculas).
+        password:
+          type: string
+          maxLength: 200
+          description: La contraseña del dueño.
+    TenantClosure:
+      type: object
+      required: [requested_at, purge_after]
+      properties:
+        requested_at:
+          type: string
+          format: date-time
+        purge_after:
+          type: string
+          format: date-time
+          description: Desde cuándo se borran todos los datos de la empresa.
+    DataExport:
+      type: object
+      required: [id, status, requested_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [pending, ready, failed, expired]
+          description: |
+            `pending` mientras se genera; `ready` se puede descargar hasta `expires_at`; `failed` no se generó (se puede
+            pedir otra); `expired` venció y su archivo se borró.
+        requested_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+          description: Hasta cuándo se puede descargar (solo `ready` y `expired`).
+        size:
+          type: integer
+          format: int64
+          description: El tamaño del ZIP en bytes (solo `ready` y `expired`).
+    DataExportList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DataExport"
+    DataExportLink:
+      type: object
+      required: [url, expires_at]
+      properties:
+        url:
+          type: string
+          description: La ruta de descarga, relativa a la API (`/api/v1/data-exports/download?token=...`).
+        expires_at:
+          type: string
+          format: date-time
     Me:
       type: object
       required: [id, tenant_id, tenant_name, tenant_nit, tenant_address, tenant_city, tenant_municipality_code, tenant_phone, business_template, default_tax_rate, name, email, role, permissions, modules, flags, operator, tenant_analytics_consent, demo]
@@ -6451,6 +6761,12 @@ components:
         demo:
           type: boolean
           description: La empresa es de demostración (sus datos se reinician cada noche); la UI muestra un aviso.
+        account_closure:
+          allOf:
+            - $ref: "#/components/schemas/TenantClosure"
+          description: |
+            El cierre de la cuenta en curso, si el dueño lo pidió: la app muestra cuándo se borran los datos, la descarga
+            y la opción de cancelar. Sin cierre, no viene.
     UserRole:
       type: string
       enum: [owner, admin, cashier, warehouse]

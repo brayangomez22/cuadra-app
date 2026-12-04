@@ -68,16 +68,17 @@ func (m *Module) TenantProfile(ctx context.Context, tenantID uuid.UUID) (TenantP
 }
 
 // Current checks, on every request, that the token's user is still active
-// and returns the principal with their current role (auth.Sessions): a
-// deactivation or a role change applies at once.
+// and their tenant still admits them, and returns the principal with their
+// current role and whether the tenant is closing (auth.Sessions): a
+// deactivation, a role change or a closure applies at once.
 func (m *Module) Current(ctx context.Context, p auth.Principal) (auth.Principal, error) {
-	role, err := m.service.CurrentRole(ctx, p.TenantID, p.UserID)
+	access, err := m.service.CurrentAccess(ctx, p.TenantID, p.UserID)
 	switch {
 	case errors.Is(err, domain.ErrUserNotFound):
 		return auth.Principal{}, auth.ErrSessionEnded
 	case err != nil:
 		return auth.Principal{}, err
 	}
-	p.Role = role.String()
+	p.Role, p.Closing = access.Role.String(), access.Closing
 	return p, nil
 }

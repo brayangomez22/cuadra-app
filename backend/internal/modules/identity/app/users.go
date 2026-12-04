@@ -129,23 +129,45 @@ func (s *Service) changeUser(ctx context.Context, a Actor, userID uuid.UUID, act
 	return target, nil
 }
 
-// CurrentRole returns the stored role of an authenticated user, for every
-// request: a user that no longer exists or was deactivated is
-// domain.ErrUserNotFound, so a valid access token stops working at once.
-func (s *Service) CurrentRole(ctx context.Context, tenantID, userID uuid.UUID) (_ domain.Role, err error) {
-	ctx, span := s.startSpan(ctx, "CurrentRole")
+// Access is what an authenticated user can do now: their stored role, and
+// whether their tenant is closing (only the owner gets this far then, and
+// only some operations stay open to them).
+type Access struct {
+	Role    domain.Role
+	Closing bool
+}
+
+// CurrentAccess returns the stored role of an authenticated user and the
+// state of their tenant, for every request: a user that no longer exists or
+// was deactivated, or whose tenant no longer admits them (suspended, or
+// closing and they are not its owner), is domain.ErrUserNotFound, so a
+// valid access token stops working at once.
+func (s *Service) CurrentAccess(ctx context.Context, tenantID, userID uuid.UUID) (_ Access, err error) {
+	ctx, span := s.startSpan(ctx, "CurrentAccess")
 	defer func() { usecase.End(span, err) }()
 	span.SetAttributes(attribute.String("tenant.id", tenantID.String()), attribute.String("user.id", userID.String()))
 
 	u, err := s.Users.GetByID(ctx, tenantID, userID)
 	switch {
-	case err == nil && u.IsActive():
-		return u.Role(), nil
-	case err == nil:
-		s.rejected.Add(ctx, 1, metric.WithAttributes(attribute.String("reason", "inactive")))
-		return "", domain.ErrUserNotFound
 	case errors.Is(err, domain.ErrUserNotFound):
-		s.rejected.Add(ctx, 1, metric.WithAttributes(attribute.String("reason", "not_found")))
+		return Access{}, s.reject(ctx, "not_found")
+	case err != nil:
+		return Access{}, err
+	case !u.IsActive():
+		return Access{}, s.reject(ctx, "inactive")
 	}
-	return "", err
+	tenant, err := s.Tenants.GetByID(ctx, tenantID)
+	if err != nil {
+		return Access{}, err
+	}
+	if tenant.Admits(u.Role()) != nil {
+		return Access{}, s.reject(ctx, "tenant_suspended")
+	}
+	return Access{Role: u.Role(), Closing: tenant.IsClosing()}, nil
+}
+
+// reject counts a request whose session ended, by reason.
+func (s *Service) reject(ctx context.Context, reason string) error {
+	s.rejected.Add(ctx, 1, metric.WithAttributes(attribute.String("reason", reason)))
+	return domain.ErrUserNotFound
 }

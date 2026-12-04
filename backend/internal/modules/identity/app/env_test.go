@@ -28,6 +28,7 @@ type env struct {
 	invitations   *fakeInvitations
 	resets        *fakeResets
 	demo          *fakeDemo
+	closures      *fakeClosures
 	hasher        *fakeHasher
 	setup         *fakeSetup
 	modules       *fakeModules
@@ -69,6 +70,7 @@ func newEnv(t *testing.T, opts ...func(*app.Deps)) *env {
 		metrics:       sdkmetric.NewManualReader(),
 	}
 	e.demo = &fakeDemo{tenants: e.tenants, users: users}
+	e.closures = &fakeClosures{tenants: e.tenants, users: users}
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(e.spans))
 	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(e.metrics))
 	t.Cleanup(func() {
@@ -86,6 +88,7 @@ func newEnv(t *testing.T, opts ...func(*app.Deps)) *env {
 		Invitations:    e.invitations,
 		Resets:         e.resets,
 		Demo:           e.demo,
+		Closures:       e.closures,
 		Directory:      users,
 		Hasher:         e.hasher,
 		Issuer:         fakeIssuer{clock: clock},

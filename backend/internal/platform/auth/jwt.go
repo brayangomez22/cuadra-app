@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"time"
@@ -43,6 +45,16 @@ type JWT struct {
 	ttl      time.Duration
 	now      func() time.Time
 	parser   *jwt.Parser
+}
+
+// DeriveKey returns a 32-byte key for purpose, derived from the signing
+// secret with HMAC-SHA256: another feature that signs with the API's
+// secret (the data export's download links) gets its own key, so neither
+// signature can stand for the other, and no other secret to operate.
+func (j *JWT) DeriveKey(purpose string) []byte {
+	m := hmac.New(sha256.New, j.secret)
+	m.Write([]byte("cuadra/" + purpose))
+	return m.Sum(nil)
 }
 
 // Option configures a JWT.

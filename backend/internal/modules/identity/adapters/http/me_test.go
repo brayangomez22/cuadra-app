@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -74,6 +75,23 @@ func TestGetMe(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		require.Contains(t, rec.Body.String(), `"demo":true`)
+	})
+
+	t.Run("dice cuándo se borran los datos de una empresa en cierre, y nada sin cierre", func(t *testing.T) {
+		p := profile(t, domain.RoleOwner)
+		uc := &stubUseCases{me: func(uuid.UUID, uuid.UUID) (app.Profile, error) { return p, nil }}
+		get := func() string {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
+			req = req.WithContext(auth.WithPrincipal(req.Context(), auth.Principal{TenantID: p.Tenant.ID(), UserID: p.User.ID(), Role: "owner"}))
+			rec := serve(t, uc, req)
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			return rec.Body.String()
+		}
+		require.NotContains(t, get(), "account_closure")
+
+		at := time.Date(2026, 11, 23, 15, 0, 0, 0, time.UTC)
+		require.NoError(t, p.Tenant.RequestClosure(p.User.ID(), p.Tenant.Name(), at))
+		require.Contains(t, get(), `"account_closure":{"purge_after":"2026-12-23T15:00:00Z","requested_at":"2026-11-23T15:00:00Z"}`)
 	})
 
 	t.Run("sin módulos activos envía listas vacías, no null", func(t *testing.T) {

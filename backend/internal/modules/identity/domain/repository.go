@@ -110,3 +110,15 @@ type RefreshTokenRepository interface {
 	// many it revoked: all their sessions end. Idempotent.
 	RevokeUser(ctx context.Context, tenantID, userID uuid.UUID, now time.Time) (int64, error)
 }
+
+// ClosedTenantRepository finds and deletes the tenants whose closure's
+// grace period is over, for the daily purge.
+type ClosedTenantRepository interface {
+	// DueClosures returns, across tenants, up to limit closing tenants whose
+	// grace period ended at now: only their ids.
+	DueClosures(ctx context.Context, now time.Time, limit int) ([]uuid.UUID, error)
+	// PurgeClosed deletes the tenant and every row with its tenant_id, and
+	// records the deletion; ErrNotClosing (deleting nothing) unless it is
+	// closing with its grace period ended at now.
+	PurgeClosed(ctx context.Context, id uuid.UUID, now time.Time) error
+}

@@ -31,8 +31,17 @@ type stubUseCases struct {
 	demos   func() ([]app.BusinessTemplate, error)
 	// templates is what BusinessTemplates answers.
 	templates []app.BusinessTemplate
+	// closure answers RequestClosure and cancel CancelClosure.
+	closure func(app.Actor, app.ClosureRequest) (domain.Closure, error)
+	cancel  func(app.Actor) error
 	stubUserUseCases
 }
+
+func (s *stubUseCases) RequestClosure(_ context.Context, a app.Actor, in app.ClosureRequest) (domain.Closure, error) {
+	return s.closure(a, in)
+}
+
+func (s *stubUseCases) CancelClosure(_ context.Context, a app.Actor) error { return s.cancel(a) }
 
 func (s *stubUseCases) BusinessTemplates() []app.BusinessTemplate { return s.templates }
 

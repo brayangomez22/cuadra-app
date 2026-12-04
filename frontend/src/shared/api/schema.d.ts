@@ -182,7 +182,8 @@ export interface paths {
         };
         /**
          * Usuario actual
-         * @description El usuario autenticado, su empresa y sus permisos.
+         * @description El usuario autenticado, su empresa y sus permisos. Mientras la cuenta se cierra, solo el dueño entra y
+         *     `account_closure` dice cuándo se borran los datos.
          */
         get: operations["getMe"];
         put?: never;
@@ -575,6 +576,101 @@ export interface paths {
          *     Cuadra. De la pantalla solo se guarda la ruta (sin `?` ni `#`).
          */
         post: operations["sendFeedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenant/closure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cerrar la cuenta de la empresa
+         * @description Empieza el cierre de la cuenta. Desde ese momento solo el dueño puede entrar, y solo para descargar sus datos
+         *     (`/data-exports`) o cancelar el cierre; los demás usuarios pierden el acceso en su siguiente request. Pasados 30
+         *     días se borran todos los datos de la empresa, incluidos sus documentos electrónicos: la ley obliga al comerciante
+         *     a conservarlos, por eso debe descargarlos antes. Pide escribir el nombre de la empresa y la contraseña del dueño,
+         *     cuyos intentos cuentan en el mismo límite que el ingreso. Una empresa de demostración no se puede cerrar.
+         */
+        post: operations["requestTenantClosure"];
+        /**
+         * Cancelar el cierre de la cuenta
+         * @description La empresa vuelve a estar activa con todos sus datos, y sus usuarios recuperan el acceso.
+         */
+        delete: operations["cancelTenantClosure"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ver las exportaciones de datos
+         * @description Las últimas exportaciones de la empresa, la más reciente primero.
+         */
+        get: operations["listDataExports"];
+        put?: never;
+        /**
+         * Exportar todos los datos
+         * @description Pide una exportación completa, que se genera en segundo plano: queda `pending` y pasa a `ready` (o `failed`).
+         *     No incluye contraseñas, sesiones, enlaces de invitación ni el token del proveedor tecnológico.
+         */
+        post: operations["requestDataExport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-exports/{exportId}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pedir el enlace de descarga
+         * @description Un enlace firmado para descargar el ZIP, válido 15 minutos. El navegador lo abre directamente, sin la sesión;
+         *     cuando vence se pide otro.
+         */
+        post: operations["createDataExportLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-exports/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Descargar una exportación
+         * @description Descarga el ZIP con el enlace firmado de `createDataExportLink`. No pide sesión: el enlace dice de qué empresa
+         *     y qué exportación es, y vence a los 15 minutos.
+         */
+        get: operations["downloadDataExport"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2919,6 +3015,52 @@ export interface components {
             expires_in: number;
             user: components["schemas"]["Me"];
         };
+        TenantClosureRequest: {
+            /** @description El nombre de la empresa, escrito para confirmar (sin distinguir mayúsculas). */
+            company_name: string;
+            /** @description La contraseña del dueño. */
+            password: string;
+        };
+        TenantClosure: {
+            /** Format: date-time */
+            requested_at: string;
+            /**
+             * Format: date-time
+             * @description Desde cuándo se borran todos los datos de la empresa.
+             */
+            purge_after: string;
+        };
+        DataExport: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description `pending` mientras se genera; `ready` se puede descargar hasta `expires_at`; `failed` no se generó (se puede
+             *     pedir otra); `expired` venció y su archivo se borró.
+             * @enum {string}
+             */
+            status: "pending" | "ready" | "failed" | "expired";
+            /** Format: date-time */
+            requested_at: string;
+            /**
+             * Format: date-time
+             * @description Hasta cuándo se puede descargar (solo `ready` y `expired`).
+             */
+            expires_at?: string;
+            /**
+             * Format: int64
+             * @description El tamaño del ZIP en bytes (solo `ready` y `expired`).
+             */
+            size?: number;
+        };
+        DataExportList: {
+            items: components["schemas"]["DataExport"][];
+        };
+        DataExportLink: {
+            /** @description La ruta de descarga, relativa a la API (`/api/v1/data-exports/download?token=...`). */
+            url: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
         Me: {
             /** Format: uuid */
             id: string;
@@ -2992,6 +3134,11 @@ export interface components {
             analytics_id?: string;
             /** @description La empresa es de demostración (sus datos se reinician cada noche); la UI muestra un aviso. */
             demo: boolean;
+            /**
+             * @description El cierre de la cuenta en curso, si el dueño lo pidió: la app muestra cuándo se borran los datos, la descarga
+             *     y la opción de cancelar. Sin cierre, no viene.
+             */
+            account_closure?: components["schemas"]["TenantClosure"];
         };
         /**
          * @description Dueño, administrador, cajero o bodeguero.
@@ -5023,6 +5170,15 @@ export interface components {
         };
     };
     responses: {
+        /** @description La exportación no existe (`export_not_found`). */
+        DataExportNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /**
          * @description El periodo no es válido (`invalid_period`: el último día es anterior al primero, pasa de 366 días o la hora de
          *     corte no es `HH:MM`) o falta un filtro que el reporte exige (`invalid_filter`).
@@ -5199,6 +5355,7 @@ export interface components {
         Limit: number;
         /** @description Cantidad de resultados a saltar. */
         Offset: number;
+        ExportId: string;
         ImportId: string;
         ProductId: string;
         /** @example feedback */
@@ -6260,6 +6417,250 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             /** @description El comentario está vacío (`invalid_feedback`), o la pantalla o la versión no son válidas. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    requestTenantClosure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenantClosureRequest"];
+            };
+        };
+        responses: {
+            /** @description El cierre quedó en curso. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantClosure"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description El usuario no es el dueño (`forbidden` o `closure_owner_only`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /**
+             * @description La cuenta ya se está cerrando (`already_closing`), la empresa está suspendida (`tenant_suspended`) o es de
+             *     demostración (`demo_tenant_closure`).
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /**
+             * @description El nombre escrito no es el de la empresa (`closure_confirmation_mismatch`) o la contraseña no es la del dueño
+             *     (`wrong_password`).
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Demasiados intentos (`code` = `too_many_requests`). */
+            429: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de intentar de nuevo. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    cancelTenantClosure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description El cierre quedó cancelado. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description La cuenta no se está cerrando (`not_closing`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listDataExports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Las exportaciones. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataExportList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    requestDataExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description La exportación quedó en cola. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataExport"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Ya hay una exportación generándose (`export_in_progress`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createDataExportLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                exportId: components["parameters"]["ExportId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description El enlace de descarga. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataExportLink"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["DataExportNotFound"];
+            /** @description La exportación se está generando o falló (`export_not_ready`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description La exportación venció (`export_expired`). */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    downloadDataExport: {
+        parameters: {
+            query: {
+                token: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description El ZIP de la exportación. */
+            200: {
+                headers: {
+                    /** @description El nombre del archivo (`cuadra-datos-AAAA-MM-DD.zip`). */
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            /** @description El enlace no es válido (`invalid_link`) o la exportación no existe (`export_not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description El enlace venció (`link_expired`) o la exportación venció (`export_expired`). */
+            410: {
                 headers: {
                     [name: string]: unknown;
                 };

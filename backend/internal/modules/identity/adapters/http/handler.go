@@ -29,6 +29,7 @@ type UseCases interface {
 	UserUseCases
 	InvitationUseCases
 	PasswordUseCases
+	ClosureUseCases
 }
 
 // SessionUseCases sign businesses up and users in and out.
@@ -245,6 +246,7 @@ func me(p app.Profile) identityapi.Me {
 		TenantAnalyticsConsent: p.Tenant.AnalyticsConsent(),
 		AnalyticsId:            analyticsID(p.AnalyticsID),
 		Demo:                   p.Tenant.IsDemo(),
+		AccountClosure:         accountClosure(p.Tenant),
 	}
 }
 
