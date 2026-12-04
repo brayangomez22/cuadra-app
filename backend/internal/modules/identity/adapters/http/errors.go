@@ -47,6 +47,11 @@ var errorRules = []httpx.ErrorRule{
 	{Err: domain.ErrLinkNotFound, Status: http.StatusNotFound, Code: "link_not_found", Message: "El enlace no existe o está incompleto. Pida uno nuevo a quien se lo envió."},
 	{Err: domain.ErrLinkExpired, Status: http.StatusGone, Code: "link_expired", Message: "El enlace venció. Pida uno nuevo a quien se lo envió."},
 	{Err: domain.ErrLinkUsed, Status: http.StatusGone, Code: "link_used", Message: "El enlace ya se usó o fue anulado. Pida uno nuevo a quien se lo envió."},
+	{Err: domain.ErrClosureOwnerOnly, Status: http.StatusForbidden, Code: "closure_owner_only", Message: "Solo el dueño puede cerrar la cuenta de la empresa."},
+	{Err: domain.ErrAlreadyClosing, Status: http.StatusConflict, Code: "already_closing", Message: "La cuenta de la empresa ya se está cerrando."},
+	{Err: domain.ErrDemoTenantClosure, Status: http.StatusConflict, Code: "demo_tenant_closure", Message: "Una empresa de demostración no se puede cerrar."},
+	{Err: domain.ErrNotClosing, Status: http.StatusConflict, Code: "not_closing", Message: "La cuenta de la empresa no se está cerrando."},
+	{Err: domain.ErrClosureConfirmation, Status: http.StatusUnprocessableEntity, Code: "closure_confirmation_mismatch", Message: "Escriba el nombre de la empresa tal como aparece para confirmar el cierre."},
 	{Err: domain.ErrWrongPassword, Status: http.StatusUnprocessableEntity, Code: "wrong_password", Message: "La contraseña actual no es correcta."},
 	{Err: domain.ErrInvalidUserName, Status: http.StatusUnprocessableEntity, Code: "invalid_user_name", Message: "Escriba su nombre (máximo 200 caracteres)."},
 }

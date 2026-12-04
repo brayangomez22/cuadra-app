@@ -12,6 +12,8 @@ import (
 const (
 	permissionExtension = "x-permission"
 	moduleExtension     = "x-module"
+	// whileClosingExtension keeps an operation open while the tenant closes.
+	whileClosingExtension = "x-allowed-while-closing"
 )
 
 // Security is what an operation of the contract demands of the caller.
@@ -22,6 +24,9 @@ type Security struct {
 	Permission string
 	// Module comes from the operation's x-module, if any.
 	Module string
+	// WhileClosing comes from x-allowed-while-closing: the operation stays
+	// open while the caller's tenant is closing.
+	WhileClosing bool
 }
 
 // OperationSecurity returns the security of every operation in spec, keyed
@@ -48,6 +53,9 @@ func OperationSecurity(spec *openapi3.T) (map[string]Security, error) {
 			if sec.Module, err = extension(op, key, moduleExtension, sec.Public); err != nil {
 				return nil, err
 			}
+			if sec.WhileClosing, err = flag(op, key, whileClosingExtension, sec.Public); err != nil {
+				return nil, err
+			}
 			out[key] = sec
 		}
 	}
@@ -66,6 +74,22 @@ func extension(op *openapi3.Operation, key, name string, public bool) (string, e
 	}
 	if public {
 		return "", fmt.Errorf("openapi: %s: a public operation cannot declare %s %q", key, name, value)
+	}
+	return value, nil
+}
+
+// flag returns the boolean extension name of op, false when it has none.
+func flag(op *openapi3.Operation, key, name string, public bool) (bool, error) {
+	raw, ok := op.Extensions[name]
+	if !ok {
+		return false, nil
+	}
+	value, isBool := raw.(bool)
+	switch {
+	case !isBool:
+		return false, fmt.Errorf("openapi: %s: %s must be a boolean", key, name)
+	case public:
+		return false, fmt.Errorf("openapi: %s: a public operation cannot declare %s", key, name)
 	}
 	return value, nil
 }

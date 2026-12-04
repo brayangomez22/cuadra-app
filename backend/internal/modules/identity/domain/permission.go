@@ -27,6 +27,8 @@ const (
 	PermInvoicingManage      Permission = "invoicing:manage"       // emission settings, numbering resolutions, manual retry
 	PermInvoicingProvider    Permission = "invoicing:provider"     // the account and token at the technology provider (owner only)
 	PermAuditRead            Permission = "audit:read"             // the audit log (owner only)
+	PermAccountClose         Permission = "account:close"          // close the tenant's account, or cancel it (owner only)
+	PermDataExport           Permission = "data:export"            // export all the tenant's data (owner only)
 	PermPurchasesRead        Permission = "purchases:read"         // suppliers and purchases, with their costs
 	PermReportsRead          Permission = "reports:read"           // the business reports and their exports
 	PermPurchasesWrite       Permission = "purchases:write"        // create suppliers and register purchases
@@ -130,6 +132,8 @@ var corePermissions = []Permission{
 	PermUsersManage,
 	PermTenantManage,
 	PermAuditRead,
+	PermAccountClose,
+	PermDataExport,
 }
 
 // CoreGrants returns the core permissions, each with the roles other than

@@ -101,15 +101,17 @@ func (r *TenantRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.T
 func (r *TenantRepository) Update(ctx context.Context, t *domain.Tenant) error {
 	affected, err := db.Affected(ctx, r.db, t.ID(), func(tx pgx.Tx) (int64, error) {
 		return sqlcgen.New(tx).UpdateTenant(ctx, sqlcgen.UpdateTenantParams{
-			ID:               t.ID(),
-			Name:             t.Name(),
-			Status:           string(t.Status()),
-			DefaultTaxRate:   t.DefaultTaxRate(),
-			Address:          t.Contact().Address(),
-			City:             t.Contact().City(),
-			Phone:            t.Contact().Phone(),
-			MunicipalityCode: nullable(t.Contact().MunicipalityCode()),
-			AnalyticsConsent: t.AnalyticsConsent(),
+			ID:                 t.ID(),
+			Name:               t.Name(),
+			Status:             string(t.Status()),
+			DefaultTaxRate:     t.DefaultTaxRate(),
+			Address:            t.Contact().Address(),
+			City:               t.Contact().City(),
+			Phone:              t.Contact().Phone(),
+			MunicipalityCode:   nullable(t.Contact().MunicipalityCode()),
+			AnalyticsConsent:   t.AnalyticsConsent(),
+			ClosureRequestedAt: closureCols(t).requestedAt, ClosureRequestedBy: closureCols(t).requestedBy,
+			PurgeAfter: closureCols(t).purgeAfter,
 		})
 	})
 	switch {
@@ -146,6 +148,7 @@ func tenantFromRow(row sqlcgen.GetTenantRow) (*domain.Tenant, error) {
 		Demo:             row.Demo,
 		CreatedAt:        row.CreatedAt,
 		AnalyticsConsent: row.AnalyticsConsent,
+		Closure:          closureFromRow(row.ClosureRequestedAt, row.ClosureRequestedBy, row.PurgeAfter),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("identity: tenant %s: %w", row.ID, err)

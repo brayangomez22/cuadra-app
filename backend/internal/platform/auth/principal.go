@@ -21,6 +21,9 @@ type Principal struct {
 	TenantID uuid.UUID
 	UserID   uuid.UUID
 	Role     string
+	// Closing is whether the tenant's closure is in progress: then only the
+	// operations marked x-allowed-while-closing stay open.
+	Closing bool
 }
 
 type principalKey struct{}

@@ -278,6 +278,10 @@ type LoginRequest struct {
 
 // Me defines model for Me.
 type Me struct {
+	// AccountClosure El cierre de la cuenta en curso, si el dueño lo pidió: la app muestra cuándo se borran los datos, la descarga
+	// y la opción de cancelar. Sin cierre, no viene.
+	AccountClosure *TenantClosure `json:"account_closure,omitempty"`
+
 	// AnalyticsId El seudónimo del usuario en la analítica de uso (un hash con clave, nunca el correo ni el nombre). Solo viene
 	// si la empresa aceptó compartir la analítica, la flag `analytics` está prendida y la analítica está
 	// configurada: sin él, la app no envía ningún evento.
@@ -439,6 +443,22 @@ type Tenant struct {
 
 	// Phone Teléfono del negocio. Vacío si no se ha registrado.
 	Phone string `json:"phone"`
+}
+
+// TenantClosure defines model for TenantClosure.
+type TenantClosure struct {
+	// PurgeAfter Desde cuándo se borran todos los datos de la empresa.
+	PurgeAfter  time.Time `json:"purge_after"`
+	RequestedAt time.Time `json:"requested_at"`
+}
+
+// TenantClosureRequest defines model for TenantClosureRequest.
+type TenantClosureRequest struct {
+	// CompanyName El nombre de la empresa, escrito para confirmar (sin distinguir mayúsculas).
+	CompanyName string `json:"company_name"`
+
+	// Password La contraseña del dueño.
+	Password string `json:"password"`
 }
 
 // TenantOption defines model for TenantOption.
@@ -632,6 +652,9 @@ type ChangeMyPasswordJSONRequestBody = PasswordChange
 // UpdateTenantJSONRequestBody defines body for UpdateTenant for application/json ContentType.
 type UpdateTenantJSONRequestBody = TenantUpdate
 
+// RequestTenantClosureJSONRequestBody defines body for RequestTenantClosure for application/json ContentType.
+type RequestTenantClosureJSONRequestBody = TenantClosureRequest
+
 // UpdateUserJSONRequestBody defines body for UpdateUser for application/json ContentType.
 type UpdateUserJSONRequestBody = UserUpdate
 
@@ -685,6 +708,12 @@ type ServerInterface interface {
 	// UpdateTenant Cambiar la configuración de la empresa
 	// (PATCH /api/v1/tenant)
 	UpdateTenant(w http.ResponseWriter, r *http.Request)
+	// CancelTenantClosure Cancelar el cierre de la cuenta
+	// (DELETE /api/v1/tenant/closure)
+	CancelTenantClosure(w http.ResponseWriter, r *http.Request)
+	// RequestTenantClosure Cerrar la cuenta de la empresa
+	// (POST /api/v1/tenant/closure)
+	RequestTenantClosure(w http.ResponseWriter, r *http.Request)
 	// ListUsers Usuarios de la empresa
 	// (GET /api/v1/users)
 	ListUsers(w http.ResponseWriter, r *http.Request)
@@ -989,6 +1018,34 @@ func (siw *ServerInterfaceWrapper) UpdateTenant(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// CancelTenantClosure operation middleware
+func (siw *ServerInterfaceWrapper) CancelTenantClosure(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CancelTenantClosure(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RequestTenantClosure operation middleware
+func (siw *ServerInterfaceWrapper) RequestTenantClosure(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RequestTenantClosure(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListUsers operation middleware
 func (siw *ServerInterfaceWrapper) ListUsers(w http.ResponseWriter, r *http.Request) {
 
@@ -1248,6 +1305,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/invitations", wrapper.InviteUser)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/invitations/{invitationId}", wrapper.RevokeInvitation)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/tenant", wrapper.UpdateTenant)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/tenant/closure", wrapper.CancelTenantClosure)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/tenant/closure", wrapper.RequestTenantClosure)
 
 	return m
 }
@@ -2546,6 +2605,207 @@ func (response UpdateTenant500JSONResponse) VisitUpdateTenantResponse(w http.Res
 	return err
 }
 
+type CancelTenantClosureRequestObject struct {
+}
+
+type CancelTenantClosureResponseObject interface {
+	VisitCancelTenantClosureResponse(w http.ResponseWriter) error
+}
+
+type CancelTenantClosure204Response struct {
+}
+
+func (response CancelTenantClosure204Response) VisitCancelTenantClosureResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type CancelTenantClosure401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response CancelTenantClosure401JSONResponse) VisitCancelTenantClosureResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelTenantClosure403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CancelTenantClosure403JSONResponse) VisitCancelTenantClosureResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelTenantClosure409JSONResponse Error
+
+func (response CancelTenantClosure409JSONResponse) VisitCancelTenantClosureResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelTenantClosure500JSONResponse struct{ InternalErrorJSONResponse }
+
+func (response CancelTenantClosure500JSONResponse) VisitCancelTenantClosureResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestTenantClosureRequestObject struct {
+	Body *RequestTenantClosureJSONRequestBody
+}
+
+type RequestTenantClosureResponseObject interface {
+	VisitRequestTenantClosureResponse(w http.ResponseWriter) error
+}
+
+type RequestTenantClosure200JSONResponse TenantClosure
+
+func (response RequestTenantClosure200JSONResponse) VisitRequestTenantClosureResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestTenantClosure400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response RequestTenantClosure400JSONResponse) VisitRequestTenantClosureResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestTenantClosure401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response RequestTenantClosure401JSONResponse) VisitRequestTenantClosureResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestTenantClosure403JSONResponse Error
+
+func (response RequestTenantClosure403JSONResponse) VisitRequestTenantClosureResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestTenantClosure409JSONResponse Error
+
+func (response RequestTenantClosure409JSONResponse) VisitRequestTenantClosureResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestTenantClosure422JSONResponse Error
+
+func (response RequestTenantClosure422JSONResponse) VisitRequestTenantClosureResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestTenantClosure429ResponseHeaders struct {
+	RetryAfter *int
+}
+
+type RequestTenantClosure429JSONResponse struct {
+	Body    Error
+	Headers RequestTenantClosure429ResponseHeaders
+}
+
+func (response RequestTenantClosure429JSONResponse) VisitRequestTenantClosureResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestTenantClosure500JSONResponse struct{ InternalErrorJSONResponse }
+
+func (response RequestTenantClosure500JSONResponse) VisitRequestTenantClosureResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListUsersRequestObject struct {
 }
 
@@ -3014,6 +3274,12 @@ type StrictServerInterface interface {
 	// UpdateTenant Cambiar la configuración de la empresa
 	// (PATCH /api/v1/tenant)
 	UpdateTenant(ctx context.Context, request UpdateTenantRequestObject) (UpdateTenantResponseObject, error)
+	// CancelTenantClosure Cancelar el cierre de la cuenta
+	// (DELETE /api/v1/tenant/closure)
+	CancelTenantClosure(ctx context.Context, request CancelTenantClosureRequestObject) (CancelTenantClosureResponseObject, error)
+	// RequestTenantClosure Cerrar la cuenta de la empresa
+	// (POST /api/v1/tenant/closure)
+	RequestTenantClosure(ctx context.Context, request RequestTenantClosureRequestObject) (RequestTenantClosureResponseObject, error)
 	// ListUsers Usuarios de la empresa
 	// (GET /api/v1/users)
 	ListUsers(ctx context.Context, request ListUsersRequestObject) (ListUsersResponseObject, error)
@@ -3516,6 +3782,61 @@ func (sh *strictHandler) UpdateTenant(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateTenantResponseObject); ok {
 		if err := validResponse.VisitUpdateTenantResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CancelTenantClosure operation middleware
+func (sh *strictHandler) CancelTenantClosure(w http.ResponseWriter, r *http.Request) {
+	var request CancelTenantClosureRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CancelTenantClosure(ctx, request.(CancelTenantClosureRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CancelTenantClosure")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CancelTenantClosureResponseObject); ok {
+		if err := validResponse.VisitCancelTenantClosureResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RequestTenantClosure operation middleware
+func (sh *strictHandler) RequestTenantClosure(w http.ResponseWriter, r *http.Request) {
+	var request RequestTenantClosureRequestObject
+
+	var body RequestTenantClosureJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RequestTenantClosure(ctx, request.(RequestTenantClosureRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RequestTenantClosure")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RequestTenantClosureResponseObject); ok {
+		if err := validResponse.VisitRequestTenantClosureResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

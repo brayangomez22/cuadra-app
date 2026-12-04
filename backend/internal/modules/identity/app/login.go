@@ -160,14 +160,15 @@ func (s *Service) matchingUsers(ctx context.Context, candidates []domain.LoginCa
 	return matches, nil
 }
 
-// profileIfTenantActive is the profile of user, when its tenant is active.
+// profileIfTenantActive is the profile of user, when its tenant admits them
+// (active, or closing and they are its owner).
 func (s *Service) profileIfTenantActive(ctx context.Context, user *domain.User) (Profile, error) {
 	tenant, err := s.Tenants.GetByID(ctx, user.TenantID())
 	if err != nil {
 		return Profile{}, err
 	}
-	if !tenant.IsActive() {
-		return Profile{}, domain.ErrTenantSuspended
+	if err := tenant.Admits(user.Role()); err != nil {
+		return Profile{}, err
 	}
 	return s.profile(ctx, user, tenant)
 }

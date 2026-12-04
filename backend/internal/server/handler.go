@@ -164,7 +164,7 @@ func contractPolicy(api *http.ServeMux, security map[string]apispec.Security) au
 			return auth.Requirement{Public: true}, true
 		}
 		sec, ok := security[pattern]
-		return auth.Requirement{Public: sec.Public, Permission: sec.Permission}, ok
+		return auth.Requirement{Public: sec.Public, Permission: sec.Permission, WhileClosing: sec.WhileClosing}, ok
 	}
 }
 

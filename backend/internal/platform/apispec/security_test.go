@@ -32,6 +32,10 @@ paths:
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses: {"201": {description: ok}}
+  /api/v1/me:
+    get:
+      x-allowed-while-closing: true
+      responses: {"200": {description: ok}}
   /api/v1/products/{id}:
     delete:
       x-permission: catalog:write
@@ -57,6 +61,7 @@ func TestOperationSecurity(t *testing.T) {
 
 		require.Equal(t, map[string]apispec.Security{
 			"GET /healthz":                        {Public: true},
+			"GET /api/v1/me":                      {WhileClosing: true},
 			"GET /api/v1/products":                {},
 			"POST /api/v1/products":               {Permission: "catalog:write"},
 			"DELETE /api/v1/products/{id}":        {Permission: "catalog:write"},
@@ -88,6 +93,18 @@ func TestOperationSecurity(t *testing.T) {
 		require.Error(t, err)
 	})
 
+	t.Run("rechaza un x-allowed-while-closing que no es un booleano o está en una operación pública", func(t *testing.T) {
+		spec := loadSpec(t, securitySpec)
+		spec.Paths.Find("/api/v1/me").Get.Extensions = map[string]any{"x-allowed-while-closing": "sí"}
+		_, err := apispec.OperationSecurity(spec)
+		require.Error(t, err)
+
+		spec = loadSpec(t, securitySpec)
+		spec.Paths.Find("/healthz").Get.Extensions = map[string]any{"x-allowed-while-closing": true}
+		_, err = apispec.OperationSecurity(spec)
+		require.Error(t, err)
+	})
+
 	t.Run("rechaza un x-module vacío o que no es un texto", func(t *testing.T) {
 		for _, raw := range []any{"", 42} {
 			spec := loadSpec(t, securitySpec)
@@ -108,7 +125,7 @@ func TestOperationSecurity(t *testing.T) {
 		require.Empty(t, got["PUT /api/v1/products/{productId}/variants/{variantId}"].Module)
 	})
 
-	t.Run("en el contrato real las probes y el login son públicos y /me exige token", func(t *testing.T) {
+	t.Run("en el contrato real las probes y el login son públicos y /me exige token y sigue abierto en el cierre", func(t *testing.T) {
 		spec, err := apispec.Load(t.Context())
 		require.NoError(t, err)
 
@@ -122,6 +139,9 @@ func TestOperationSecurity(t *testing.T) {
 		} {
 			require.True(t, got[op].Public, op)
 		}
-		require.Equal(t, apispec.Security{}, got["GET /api/v1/me"])
+		require.Equal(t, apispec.Security{WhileClosing: true}, got["GET /api/v1/me"])
+		require.Equal(t, apispec.Security{Permission: "account:close", WhileClosing: true}, got["DELETE /api/v1/tenant/closure"])
+		require.False(t, got["POST /api/v1/tenant/closure"].WhileClosing)
+		require.True(t, got["GET /api/v1/data-exports/download"].Public)
 	})
 }

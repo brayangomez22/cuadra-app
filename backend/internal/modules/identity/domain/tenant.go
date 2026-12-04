@@ -19,6 +19,9 @@ type TenantStatus string
 const (
 	TenantActive    TenantStatus = "active"
 	TenantSuspended TenantStatus = "suspended"
+	// TenantClosing is a tenant whose owner asked to close the account: only
+	// the owner can still enter, until its data is deleted.
+	TenantClosing TenantStatus = "closing"
 )
 
 // Tenant is a business using Cuadra (a shop, a pharmacy, a hardware
@@ -39,6 +42,8 @@ type Tenant struct {
 	// analyticsConsent is the owner's yes to share the app's usage
 	// analytics with Cuadra (T40): off until the owner turns it on.
 	analyticsConsent bool
+	// closure is the closure in progress of a closing tenant.
+	closure Closure
 }
 
 // businessTemplateFormat is the format of a business template ID (the name
@@ -72,8 +77,11 @@ func newTenant(s TenantSnapshot) (*Tenant, error) {
 	if s.NIT.IsZero() {
 		return nil, ErrInvalidNIT
 	}
-	if s.Status != TenantActive && s.Status != TenantSuspended {
+	if s.Status != TenantActive && s.Status != TenantSuspended && s.Status != TenantClosing {
 		return nil, ErrInvalidTenantStatus
+	}
+	if err := checkClosure(s); err != nil {
+		return nil, err
 	}
 	if !businessTemplateFormat.MatchString(s.BusinessTemplate) {
 		return nil, ErrUnknownBusinessTemplate
@@ -84,8 +92,18 @@ func newTenant(s TenantSnapshot) (*Tenant, error) {
 	return &Tenant{
 		id: s.ID, name: name, nit: s.NIT, status: s.Status, template: s.BusinessTemplate,
 		defaultTaxRate: s.DefaultTaxRate, contact: s.Contact, demo: s.Demo, createdAt: s.CreatedAt.UTC(),
-		analyticsConsent: s.AnalyticsConsent,
+		analyticsConsent: s.AnalyticsConsent, closure: closureOf(s),
 	}, nil
+}
+
+// closureOf is the stored closure, in UTC.
+func closureOf(s TenantSnapshot) Closure {
+	c := s.Closure
+	if c.isZero() {
+		return c
+	}
+	c.RequestedAt, c.PurgeAfter = c.RequestedAt.UTC(), c.PurgeAfter.UTC()
+	return c
 }
 
 // normalizeName trims s and checks it is not empty nor longer than maxNameLength.
@@ -135,11 +153,12 @@ func (t *Tenant) IsDemo() bool { return t.demo }
 // purged. Only the demo generator does it, before storing the tenant.
 func (t *Tenant) MarkDemo() { t.demo = true }
 
-// Suspend blocks the tenant (for example, unpaid subscription). Idempotent.
-func (t *Tenant) Suspend() { t.status = TenantSuspended }
+// Suspend blocks the tenant (for example, unpaid subscription), ending a
+// closure in progress: a suspended tenant is not deleted. Idempotent.
+func (t *Tenant) Suspend() { t.status, t.closure = TenantSuspended, Closure{} }
 
 // Activate reactivates a suspended tenant. Idempotent.
-func (t *Tenant) Activate() { t.status = TenantActive }
+func (t *Tenant) Activate() { t.status, t.closure = TenantActive, Closure{} }
 
 // AnalyticsConsent tells whether the owner agreed to share the app's
 // usage analytics (pseudonymous, never personal data) with Cuadra.
@@ -160,6 +179,8 @@ type TenantSnapshot struct {
 	Demo             bool
 	CreatedAt        time.Time
 	AnalyticsConsent bool
+	// Closure is the closure in progress of a closing tenant (zero otherwise).
+	Closure Closure
 }
 
 // RehydrateTenant rebuilds a stored tenant, checking the same invariants as

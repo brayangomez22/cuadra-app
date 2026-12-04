@@ -77,3 +77,17 @@ var (
 	// business template has none or it has no active user of the role.
 	ErrDemoUnavailable = errors.New("identity: demo unavailable")
 )
+
+// Errors of the account closure.
+var (
+	// ErrClosureConfirmation: the name typed to confirm is not the tenant's.
+	ErrClosureConfirmation = errors.New("identity: the closure confirmation does not match the tenant's name")
+	// ErrDemoTenantClosure: a demonstration tenant cannot be closed.
+	ErrDemoTenantClosure = errors.New("identity: a demo tenant cannot be closed")
+	// ErrAlreadyClosing: the tenant's closure was already requested.
+	ErrAlreadyClosing = errors.New("identity: the tenant is already closing")
+	// ErrClosureOwnerOnly: only the tenant's owner may close the account.
+	ErrClosureOwnerOnly = errors.New("identity: only the owner may close the account")
+	// ErrNotClosing: the tenant has no closure to cancel.
+	ErrNotClosing = errors.New("identity: the tenant is not closing")
+)

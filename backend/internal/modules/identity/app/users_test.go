@@ -128,15 +128,15 @@ func TestDeactivateUser(t *testing.T) {
 	})
 }
 
-func TestCurrentRole(t *testing.T) {
+func TestCurrentAccess(t *testing.T) {
 	t.Run("devuelve el rol guardado, no el del token", func(t *testing.T) {
 		e := newEnv(t)
 		s := e.seedStaff(t)
 		_, err := e.svc.ChangeUserRole(t.Context(), s.ownerActor, s.cashier.ID(), "admin")
 		require.NoError(t, err)
-		role, err := e.svc.CurrentRole(t.Context(), s.tenant.ID(), s.cashier.ID())
+		access, err := e.svc.CurrentAccess(t.Context(), s.tenant.ID(), s.cashier.ID())
 		require.NoError(t, err)
-		require.Equal(t, domain.RoleAdmin, role)
+		require.Equal(t, domain.RoleAdmin, access.Role)
 	})
 
 	t.Run("un usuario desactivado no tiene sesión", func(t *testing.T) {
@@ -144,7 +144,7 @@ func TestCurrentRole(t *testing.T) {
 		s := e.seedStaff(t)
 		_, err := e.svc.DeactivateUser(t.Context(), s.ownerActor, s.cashier.ID())
 		require.NoError(t, err)
-		_, err = e.svc.CurrentRole(t.Context(), s.tenant.ID(), s.cashier.ID())
+		_, err = e.svc.CurrentAccess(t.Context(), s.tenant.ID(), s.cashier.ID())
 		require.ErrorIs(t, err, domain.ErrUserNotFound)
 		require.Equal(t, int64(1), e.counter(t, "cuadra.identity.sessions_rejected", "reason", "inactive"))
 	})

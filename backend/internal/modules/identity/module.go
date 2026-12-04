@@ -98,6 +98,7 @@ func New(cfg Config) (*Module, error) {
 		Resets:         postgres.NewPasswordResetRepository(cfg.DB),
 		Directory:      postgres.NewLoginDirectory(cfg.DB),
 		Demo:           postgres.NewDemoTenantRepository(cfg.DB),
+		Closures:       postgres.NewClosedTenantRepository(cfg.DB),
 		Hasher:         argon2id.New(argon2id.DefaultParams),
 		Issuer:         cfg.Issuer,
 		Setup:          cfg.Setup,
@@ -148,16 +149,23 @@ func signupLimiter(cfg Config) app.RateLimiter {
 	return cfg.SignupLimiter
 }
 
-// addJobs adds the purge of expired refresh tokens to the workers and, in
-// the API process, its nightly schedule.
+// addJobs adds the purge of expired refresh tokens and the deletion of the
+// closed tenants to the workers and, in the API process, their nightly
+// schedules.
 func addJobs(cfg Config, svc *app.Service) error {
-	if err := river.AddWorkerSafely(cfg.Workers, &jobsadapter.PurgeTokensWorker{Purger: svc}); err != nil {
+	if err := river.AddWorkerSafely(cfg.Workers, &jobsadapter.DailyPurge[jobsadapter.PurgeTokensArgs]{Purge: svc.PurgeExpiredRefreshTokens}); err != nil {
 		return err
 	}
-	if cfg.Schedule {
-		return cfg.Jobs.AddPeriodic(jobsadapter.PurgeTokensSchedule())
+	if err := river.AddWorkerSafely(cfg.Workers, &jobsadapter.DailyPurge[jobsadapter.PurgeClosedArgs]{Purge: svc.PurgeClosedTenants}); err != nil {
+		return err
 	}
-	return nil
+	if !cfg.Schedule {
+		return nil
+	}
+	if err := cfg.Jobs.AddPeriodic(jobsadapter.PurgeTokensSchedule()); err != nil {
+		return err
+	}
+	return cfg.Jobs.AddPeriodic(jobsadapter.PurgeClosedSchedule())
 }
 
 // RegisterRoutes mounts the module's operations (tag "auth") on mux.

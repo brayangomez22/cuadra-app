@@ -301,6 +301,30 @@ func (e CustomerPaymentMethod) Valid() bool {
 	}
 }
 
+// Defines values for DataExportStatus.
+const (
+	DataExportStatusExpired DataExportStatus = "expired"
+	DataExportStatusFailed  DataExportStatus = "failed"
+	DataExportStatusPending DataExportStatus = "pending"
+	DataExportStatusReady   DataExportStatus = "ready"
+)
+
+// Valid indicates whether the value is a known member of the DataExportStatus enum.
+func (e DataExportStatus) Valid() bool {
+	switch e {
+	case DataExportStatusExpired:
+		return true
+	case DataExportStatusFailed:
+		return true
+	case DataExportStatusPending:
+		return true
+	case DataExportStatusReady:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DemoRequestRole.
 const (
 	DemoRequestRoleAdmin     DemoRequestRole = "admin"
@@ -741,13 +765,13 @@ func (e PurchaseStatus) Valid() bool {
 
 // Defines values for ReadyStatusStatus.
 const (
-	Ready ReadyStatusStatus = "ready"
+	ReadyStatusStatusReady ReadyStatusStatus = "ready"
 )
 
 // Valid indicates whether the value is a known member of the ReadyStatusStatus enum.
 func (e ReadyStatusStatus) Valid() bool {
 	switch e {
-	case Ready:
+	case ReadyStatusStatusReady:
 		return true
 	default:
 		return false
@@ -2112,6 +2136,38 @@ type CustomerSegmentList struct {
 	Items []CustomerSegment `json:"items"`
 }
 
+// DataExport defines model for DataExport.
+type DataExport struct {
+	// ExpiresAt Hasta cuándo se puede descargar (solo `ready` y `expired`).
+	ExpiresAt   *time.Time         `json:"expires_at,omitempty"`
+	Id          openapi_types.UUID `json:"id"`
+	RequestedAt time.Time          `json:"requested_at"`
+
+	// Size El tamaño del ZIP en bytes (solo `ready` y `expired`).
+	Size *int64 `json:"size,omitempty"`
+
+	// Status `pending` mientras se genera; `ready` se puede descargar hasta `expires_at`; `failed` no se generó (se puede
+	// pedir otra); `expired` venció y su archivo se borró.
+	Status DataExportStatus `json:"status"`
+}
+
+// DataExportStatus `pending` mientras se genera; `ready` se puede descargar hasta `expires_at`; `failed` no se generó (se puede
+// pedir otra); `expired` venció y su archivo se borró.
+type DataExportStatus string
+
+// DataExportLink defines model for DataExportLink.
+type DataExportLink struct {
+	ExpiresAt time.Time `json:"expires_at"`
+
+	// Url La ruta de descarga, relativa a la API (`/api/v1/data-exports/download?token=...`).
+	Url string `json:"url"`
+}
+
+// DataExportList defines model for DataExportList.
+type DataExportList struct {
+	Items []DataExport `json:"items"`
+}
+
 // DemoOption defines model for DemoOption.
 type DemoOption struct {
 	// BusinessTemplate Example: generica
@@ -2620,6 +2676,10 @@ type Margin = string
 
 // Me defines model for Me.
 type Me struct {
+	// AccountClosure El cierre de la cuenta en curso, si el dueño lo pidió: la app muestra cuándo se borran los datos, la descarga
+	// y la opción de cancelar. Sin cierre, no viene.
+	AccountClosure *TenantClosure `json:"account_closure,omitempty"`
+
 	// AnalyticsId El seudónimo del usuario en la analítica de uso (un hash con clave, nunca el correo ni el nombre). Solo viene
 	// si la empresa aceptó compartir la analítica, la flag `analytics` está prendida y la analítica está
 	// configurada: sin él, la app no envía ningún evento.
@@ -4670,6 +4730,22 @@ type Tenant struct {
 	Phone string `json:"phone"`
 }
 
+// TenantClosure defines model for TenantClosure.
+type TenantClosure struct {
+	// PurgeAfter Desde cuándo se borran todos los datos de la empresa.
+	PurgeAfter  time.Time `json:"purge_after"`
+	RequestedAt time.Time `json:"requested_at"`
+}
+
+// TenantClosureRequest defines model for TenantClosureRequest.
+type TenantClosureRequest struct {
+	// CompanyName El nombre de la empresa, escrito para confirmar (sin distinguir mayúsculas).
+	CompanyName string `json:"company_name"`
+
+	// Password La contraseña del dueño.
+	Password string `json:"password"`
+}
+
 // TenantOption defines model for TenantOption.
 type TenantOption struct {
 	Id   openapi_types.UUID `json:"id"`
@@ -4915,6 +4991,9 @@ type CustomerId = openapi_types.UUID
 // DocumentId defines model for DocumentId.
 type DocumentId = openapi_types.UUID
 
+// ExportId defines model for ExportId.
+type ExportId = openapi_types.UUID
+
 // FlagKey defines model for FlagKey.
 type FlagKey = string
 
@@ -4983,6 +5062,9 @@ type VariantId = openapi_types.UUID
 
 // BadRequest Example: {"error":{"code":"insufficient_stock","message":"No hay stock suficiente de Producto X"}}
 type BadRequest = Error
+
+// DataExportNotFound Example: {"error":{"code":"insufficient_stock","message":"No hay stock suficiente de Producto X"}}
+type DataExportNotFound = Error
 
 // Forbidden Example: {"error":{"code":"insufficient_stock","message":"No hay stock suficiente de Producto X"}}
 type Forbidden = Error
@@ -5103,6 +5185,11 @@ type ListCustomerCreditMovementsParams struct {
 
 	// Offset Cantidad de resultados a saltar.
 	Offset *Offset `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// DownloadDataExportParams defines parameters for DownloadDataExport.
+type DownloadDataExportParams struct {
+	Token string `form:"token" json:"token"`
 }
 
 // GetImportTemplateParams defines parameters for GetImportTemplate.
@@ -5647,6 +5734,9 @@ type UpdateSupplierJSONRequestBody = SupplierInput
 // UpdateTenantJSONRequestBody defines body for UpdateTenant for application/json ContentType.
 type UpdateTenantJSONRequestBody = TenantUpdate
 
+// RequestTenantClosureJSONRequestBody defines body for RequestTenantClosure for application/json ContentType.
+type RequestTenantClosureJSONRequestBody = TenantClosureRequest
+
 // CreateUnitJSONRequestBody defines body for CreateUnit for application/json ContentType.
 type CreateUnitJSONRequestBody = UnitInput
 
@@ -6180,6 +6270,37 @@ type ClientInterface interface {
 	// Corresponds with POST /api/v1/customers/{customerId}/payments (the `RecordCustomerPayment` operationId).
 	RecordCustomerPayment(ctx context.Context, customerId CustomerId, body RecordCustomerPaymentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListDataExports Ver las exportaciones de datos
+	//
+	// Las últimas exportaciones de la empresa, la más reciente primero.
+	//
+	// Corresponds with GET /api/v1/data-exports (the `ListDataExports` operationId).
+	ListDataExports(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RequestDataExport Exportar todos los datos
+	//
+	// Pide una exportación completa, que se genera en segundo plano: queda `pending` y pasa a `ready` (o `failed`).
+	// No incluye contraseñas, sesiones, enlaces de invitación ni el token del proveedor tecnológico.
+	//
+	// Corresponds with POST /api/v1/data-exports (the `RequestDataExport` operationId).
+	RequestDataExport(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DownloadDataExport Descargar una exportación
+	//
+	// Descarga el ZIP con el enlace firmado de `createDataExportLink`. No pide sesión: el enlace dice de qué empresa
+	// y qué exportación es, y vence a los 15 minutos.
+	//
+	// Corresponds with GET /api/v1/data-exports/download (the `DownloadDataExport` operationId).
+	DownloadDataExport(ctx context.Context, params *DownloadDataExportParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateDataExportLink Pedir el enlace de descarga
+	//
+	// Un enlace firmado para descargar el ZIP, válido 15 minutos. El navegador lo abre directamente, sin la sesión;
+	// cuando vence se pide otro.
+	//
+	// Corresponds with POST /api/v1/data-exports/{exportId}/link (the `CreateDataExportLink` operationId).
+	CreateDataExportLink(ctx context.Context, exportId ExportId, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// SendFeedbackWithBody Enviar un comentario
 	//
 	// Guarda el comentario del usuario con la pantalla en la que estaba y la versión de la app, y avisa al equipo de
@@ -6554,7 +6675,8 @@ type ClientInterface interface {
 
 	// GetMe Usuario actual
 	//
-	// El usuario autenticado, su empresa y sus permisos.
+	// El usuario autenticado, su empresa y sus permisos. Mientras la cuenta se cierra, solo el dueño entra y
+	// `account_closure` dice cuándo se borran los datos.
 	//
 	// Corresponds with GET /api/v1/me (the `GetMe` operationId).
 	GetMe(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -7370,6 +7492,39 @@ type ClientInterface interface {
 	//
 	// Corresponds with PATCH /api/v1/tenant (the `UpdateTenant` operationId).
 	UpdateTenant(ctx context.Context, body UpdateTenantJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CancelTenantClosure Cancelar el cierre de la cuenta
+	//
+	// La empresa vuelve a estar activa con todos sus datos, y sus usuarios recuperan el acceso.
+	//
+	// Corresponds with DELETE /api/v1/tenant/closure (the `CancelTenantClosure` operationId).
+	CancelTenantClosure(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RequestTenantClosureWithBody Cerrar la cuenta de la empresa
+	//
+	// Empieza el cierre de la cuenta. Desde ese momento solo el dueño puede entrar, y solo para descargar sus datos
+	// (`/data-exports`) o cancelar el cierre; los demás usuarios pierden el acceso en su siguiente request. Pasados 30
+	// días se borran todos los datos de la empresa, incluidos sus documentos electrónicos: la ley obliga al comerciante
+	// a conservarlos, por eso debe descargarlos antes. Pide escribir el nombre de la empresa y la contraseña del dueño,
+	// cuyos intentos cuentan en el mismo límite que el ingreso. Una empresa de demostración no se puede cerrar.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/tenant/closure (the `RequestTenantClosure` operationId).
+	RequestTenantClosureWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RequestTenantClosure Cerrar la cuenta de la empresa
+	//
+	// Empieza el cierre de la cuenta. Desde ese momento solo el dueño puede entrar, y solo para descargar sus datos
+	// (`/data-exports`) o cancelar el cierre; los demás usuarios pierden el acceso en su siguiente request. Pasados 30
+	// días se borran todos los datos de la empresa, incluidos sus documentos electrónicos: la ley obliga al comerciante
+	// a conservarlos, por eso debe descargarlos antes. Pide escribir el nombre de la empresa y la contraseña del dueño,
+	// cuyos intentos cuentan en el mismo límite que el ingreso. Una empresa de demostración no se puede cerrar.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/tenant/closure (the `RequestTenantClosure` operationId).
+	RequestTenantClosure(ctx context.Context, body RequestTenantClosureJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListUnits Listar unidades de medida
 	//
@@ -8480,6 +8635,77 @@ func (c *Client) RecordCustomerPayment(ctx context.Context, customerId CustomerI
 	return c.Client.Do(req)
 }
 
+// ListDataExports Ver las exportaciones de datos
+//
+// Las últimas exportaciones de la empresa, la más reciente primero.
+//
+// Corresponds with GET /api/v1/data-exports (the `ListDataExports` operationId).
+func (c *Client) ListDataExports(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListDataExportsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RequestDataExport Exportar todos los datos
+//
+// Pide una exportación completa, que se genera en segundo plano: queda `pending` y pasa a `ready` (o `failed`).
+// No incluye contraseñas, sesiones, enlaces de invitación ni el token del proveedor tecnológico.
+//
+// Corresponds with POST /api/v1/data-exports (the `RequestDataExport` operationId).
+func (c *Client) RequestDataExport(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRequestDataExportRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DownloadDataExport Descargar una exportación
+//
+// Descarga el ZIP con el enlace firmado de `createDataExportLink`. No pide sesión: el enlace dice de qué empresa
+// y qué exportación es, y vence a los 15 minutos.
+//
+// Corresponds with GET /api/v1/data-exports/download (the `DownloadDataExport` operationId).
+func (c *Client) DownloadDataExport(ctx context.Context, params *DownloadDataExportParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDownloadDataExportRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateDataExportLink Pedir el enlace de descarga
+//
+// Un enlace firmado para descargar el ZIP, válido 15 minutos. El navegador lo abre directamente, sin la sesión;
+// cuando vence se pide otro.
+//
+// Corresponds with POST /api/v1/data-exports/{exportId}/link (the `CreateDataExportLink` operationId).
+func (c *Client) CreateDataExportLink(ctx context.Context, exportId ExportId, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateDataExportLinkRequest(c.Server, exportId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // SendFeedbackWithBody Enviar un comentario
 //
 // Guarda el comentario del usuario con la pantalla en la que estaba y la versión de la app, y avisa al equipo de
@@ -9274,7 +9500,8 @@ func (c *Client) ListStock(ctx context.Context, locationId LocationId, params *L
 
 // GetMe Usuario actual
 //
-// El usuario autenticado, su empresa y sus permisos.
+// El usuario autenticado, su empresa y sus permisos. Mientras la cuenta se cierra, solo el dueño entra y
+// `account_closure` dice cuándo se borran los datos.
 //
 // Corresponds with GET /api/v1/me (the `GetMe` operationId).
 func (c *Client) GetMe(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -10961,6 +11188,69 @@ func (c *Client) UpdateTenantWithBody(ctx context.Context, contentType string, b
 // Corresponds with PATCH /api/v1/tenant (the `UpdateTenant` operationId).
 func (c *Client) UpdateTenant(ctx context.Context, body UpdateTenantJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateTenantRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CancelTenantClosure Cancelar el cierre de la cuenta
+//
+// La empresa vuelve a estar activa con todos sus datos, y sus usuarios recuperan el acceso.
+//
+// Corresponds with DELETE /api/v1/tenant/closure (the `CancelTenantClosure` operationId).
+func (c *Client) CancelTenantClosure(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCancelTenantClosureRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RequestTenantClosureWithBody Cerrar la cuenta de la empresa
+//
+// Empieza el cierre de la cuenta. Desde ese momento solo el dueño puede entrar, y solo para descargar sus datos
+// (`/data-exports`) o cancelar el cierre; los demás usuarios pierden el acceso en su siguiente request. Pasados 30
+// días se borran todos los datos de la empresa, incluidos sus documentos electrónicos: la ley obliga al comerciante
+// a conservarlos, por eso debe descargarlos antes. Pide escribir el nombre de la empresa y la contraseña del dueño,
+// cuyos intentos cuentan en el mismo límite que el ingreso. Una empresa de demostración no se puede cerrar.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/tenant/closure (the `RequestTenantClosure` operationId).
+func (c *Client) RequestTenantClosureWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRequestTenantClosureRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RequestTenantClosure Cerrar la cuenta de la empresa
+//
+// Empieza el cierre de la cuenta. Desde ese momento solo el dueño puede entrar, y solo para descargar sus datos
+// (`/data-exports`) o cancelar el cierre; los demás usuarios pierden el acceso en su siguiente request. Pasados 30
+// días se borran todos los datos de la empresa, incluidos sus documentos electrónicos: la ley obliga al comerciante
+// a conservarlos, por eso debe descargarlos antes. Pide escribir el nombre de la empresa y la contraseña del dueño,
+// cuyos intentos cuentan en el mismo límite que el ingreso. Una empresa de demostración no se puede cerrar.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/tenant/closure (the `RequestTenantClosure` operationId).
+func (c *Client) RequestTenantClosure(ctx context.Context, body RequestTenantClosureJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRequestTenantClosureRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -12878,6 +13168,144 @@ func NewRecordCustomerPaymentRequestWithBody(server string, customerId CustomerI
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListDataExportsRequest constructs an http.Request for the ListDataExports method
+func NewListDataExportsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/data-exports")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRequestDataExportRequest constructs an http.Request for the RequestDataExport method
+func NewRequestDataExportRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/data-exports")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewDownloadDataExportRequest constructs an http.Request for the DownloadDataExport method
+func NewDownloadDataExportRequest(server string, params *DownloadDataExportParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/data-exports/download")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "token", params.Token, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateDataExportLinkRequest constructs an http.Request for the CreateDataExportLink method
+func NewCreateDataExportLinkRequest(server string, exportId ExportId) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "exportId", exportId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/data-exports/%s/link", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -17758,6 +18186,73 @@ func NewUpdateTenantRequestWithBody(server string, contentType string, body io.R
 	return req, nil
 }
 
+// NewCancelTenantClosureRequest constructs an http.Request for the CancelTenantClosure method
+func NewCancelTenantClosureRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/tenant/closure")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRequestTenantClosureRequest calls the generic RequestTenantClosure builder with application/json body
+func NewRequestTenantClosureRequest(server string, body RequestTenantClosureJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRequestTenantClosureRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewRequestTenantClosureRequestWithBody constructs an http.Request for the RequestTenantClosure method, with any body, and a specified content type
+func NewRequestTenantClosureRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/tenant/closure")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListUnitsRequest constructs an http.Request for the ListUnits method
 func NewListUnitsRequest(server string) (*http.Request, error) {
 	var err error
@@ -18889,6 +19384,45 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /api/v1/customers/{customerId}/payments (the `RecordCustomerPayment` operationId).
 	RecordCustomerPaymentWithResponse(ctx context.Context, customerId CustomerId, body RecordCustomerPaymentJSONRequestBody, reqEditors ...RequestEditorFn) (*RecordCustomerPaymentResponse, error)
 
+	// ListDataExportsWithResponse Ver las exportaciones de datos
+	//
+	// Las últimas exportaciones de la empresa, la más reciente primero.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/data-exports (the `ListDataExports` operationId).
+	ListDataExportsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListDataExportsResponse, error)
+
+	// RequestDataExportWithResponse Exportar todos los datos
+	//
+	// Pide una exportación completa, que se genera en segundo plano: queda `pending` y pasa a `ready` (o `failed`).
+	// No incluye contraseñas, sesiones, enlaces de invitación ni el token del proveedor tecnológico.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/data-exports (the `RequestDataExport` operationId).
+	RequestDataExportWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*RequestDataExportResponse, error)
+
+	// DownloadDataExportWithResponse Descargar una exportación
+	//
+	// Descarga el ZIP con el enlace firmado de `createDataExportLink`. No pide sesión: el enlace dice de qué empresa
+	// y qué exportación es, y vence a los 15 minutos.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/data-exports/download (the `DownloadDataExport` operationId).
+	DownloadDataExportWithResponse(ctx context.Context, params *DownloadDataExportParams, reqEditors ...RequestEditorFn) (*DownloadDataExportResponse, error)
+
+	// CreateDataExportLinkWithResponse Pedir el enlace de descarga
+	//
+	// Un enlace firmado para descargar el ZIP, válido 15 minutos. El navegador lo abre directamente, sin la sesión;
+	// cuando vence se pide otro.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/data-exports/{exportId}/link (the `CreateDataExportLink` operationId).
+	CreateDataExportLinkWithResponse(ctx context.Context, exportId ExportId, reqEditors ...RequestEditorFn) (*CreateDataExportLinkResponse, error)
+
 	// SendFeedbackWithBodyWithResponse Enviar un comentario
 	//
 	// Guarda el comentario del usuario con la pantalla en la que estaba y la versión de la app, y avisa al equipo de
@@ -19301,7 +19835,8 @@ type ClientWithResponsesInterface interface {
 
 	// GetMeWithResponse Usuario actual
 	//
-	// El usuario autenticado, su empresa y sus permisos.
+	// El usuario autenticado, su empresa y sus permisos. Mientras la cuenta se cierra, solo el dueño entra y
+	// `account_closure` dice cuándo se borran los datos.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -20197,6 +20732,41 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with PATCH /api/v1/tenant (the `UpdateTenant` operationId).
 	UpdateTenantWithResponse(ctx context.Context, body UpdateTenantJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateTenantResponse, error)
+
+	// CancelTenantClosureWithResponse Cancelar el cierre de la cuenta
+	//
+	// La empresa vuelve a estar activa con todos sus datos, y sus usuarios recuperan el acceso.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /api/v1/tenant/closure (the `CancelTenantClosure` operationId).
+	CancelTenantClosureWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*CancelTenantClosureResponse, error)
+
+	// RequestTenantClosureWithBodyWithResponse Cerrar la cuenta de la empresa
+	//
+	// Empieza el cierre de la cuenta. Desde ese momento solo el dueño puede entrar, y solo para descargar sus datos
+	// (`/data-exports`) o cancelar el cierre; los demás usuarios pierden el acceso en su siguiente request. Pasados 30
+	// días se borran todos los datos de la empresa, incluidos sus documentos electrónicos: la ley obliga al comerciante
+	// a conservarlos, por eso debe descargarlos antes. Pide escribir el nombre de la empresa y la contraseña del dueño,
+	// cuyos intentos cuentan en el mismo límite que el ingreso. Una empresa de demostración no se puede cerrar.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/tenant/closure (the `RequestTenantClosure` operationId).
+	RequestTenantClosureWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RequestTenantClosureResponse, error)
+
+	// RequestTenantClosureWithResponse Cerrar la cuenta de la empresa
+	//
+	// Empieza el cierre de la cuenta. Desde ese momento solo el dueño puede entrar, y solo para descargar sus datos
+	// (`/data-exports`) o cancelar el cierre; los demás usuarios pierden el acceso en su siguiente request. Pasados 30
+	// días se borran todos los datos de la empresa, incluidos sus documentos electrónicos: la ley obliga al comerciante
+	// a conservarlos, por eso debe descargarlos antes. Pide escribir el nombre de la empresa y la contraseña del dueño,
+	// cuyos intentos cuentan en el mismo límite que el ingreso. Una empresa de demostración no se puede cerrar.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/tenant/closure (the `RequestTenantClosure` operationId).
+	RequestTenantClosureWithResponse(ctx context.Context, body RequestTenantClosureJSONRequestBody, reqEditors ...RequestEditorFn) (*RequestTenantClosureResponse, error)
 
 	// ListUnitsWithResponse Listar unidades de medida
 	//
@@ -22894,6 +23464,289 @@ func (r RecordCustomerPaymentResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r RecordCustomerPaymentResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListDataExportsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DataExportList
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *InternalError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListDataExportsResponse) GetJSON200() *DataExportList {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListDataExportsResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ListDataExportsResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ListDataExportsResponse) GetJSON500() *InternalError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r ListDataExportsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListDataExportsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListDataExportsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListDataExportsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RequestDataExportResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *DataExport
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *InternalError
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r RequestDataExportResponse) GetJSON202() *DataExport {
+	return r.JSON202
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r RequestDataExportResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r RequestDataExportResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r RequestDataExportResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r RequestDataExportResponse) GetJSON500() *InternalError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r RequestDataExportResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RequestDataExportResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RequestDataExportResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RequestDataExportResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// DownloadDataExportResponse200Headers the declared response headers of an HTTP 200 response for DownloadDataExport
+type DownloadDataExportResponse200Headers struct {
+	ContentDisposition *string
+}
+
+type DownloadDataExportResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON410 the response for an HTTP 410 `application/json` response
+	JSON410 *Error
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *InternalError
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *DownloadDataExportResponse200Headers
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r DownloadDataExportResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r DownloadDataExportResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON410 returns the response for an HTTP 410 `application/json` response
+func (r DownloadDataExportResponse) GetJSON410() *Error {
+	return r.JSON410
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r DownloadDataExportResponse) GetJSON500() *InternalError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r DownloadDataExportResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DownloadDataExportResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DownloadDataExportResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DownloadDataExportResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateDataExportLinkResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DataExportLink
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *DataExportNotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSON410 the response for an HTTP 410 `application/json` response
+	JSON410 *Error
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *InternalError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CreateDataExportLinkResponse) GetJSON200() *DataExportLink {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CreateDataExportLinkResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CreateDataExportLinkResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r CreateDataExportLinkResponse) GetJSON404() *DataExportNotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CreateDataExportLinkResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSON410 returns the response for an HTTP 410 `application/json` response
+func (r CreateDataExportLinkResponse) GetJSON410() *Error {
+	return r.JSON410
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r CreateDataExportLinkResponse) GetJSON500() *InternalError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateDataExportLinkResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateDataExportLinkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateDataExportLinkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateDataExportLinkResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -29952,6 +30805,165 @@ func (r UpdateTenantResponse) ContentType() string {
 	return ""
 }
 
+type CancelTenantClosureResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *InternalError
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CancelTenantClosureResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CancelTenantClosureResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CancelTenantClosureResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r CancelTenantClosureResponse) GetJSON500() *InternalError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r CancelTenantClosureResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CancelTenantClosureResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CancelTenantClosureResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CancelTenantClosureResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// RequestTenantClosureResponse429Headers the declared response headers of an HTTP 429 response for RequestTenantClosure
+type RequestTenantClosureResponse429Headers struct {
+	RetryAfter *int
+}
+
+type RequestTenantClosureResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *TenantClosure
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *Error
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *Error
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *InternalError
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *RequestTenantClosureResponse429Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RequestTenantClosureResponse) GetJSON200() *TenantClosure {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r RequestTenantClosureResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r RequestTenantClosureResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r RequestTenantClosureResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r RequestTenantClosureResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r RequestTenantClosureResponse) GetJSON422() *Error {
+	return r.JSON422
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r RequestTenantClosureResponse) GetJSON429() *Error {
+	return r.JSON429
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r RequestTenantClosureResponse) GetJSON500() *InternalError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r RequestTenantClosureResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RequestTenantClosureResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RequestTenantClosureResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RequestTenantClosureResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListUnitsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -31867,6 +32879,69 @@ func (c *ClientWithResponses) RecordCustomerPaymentWithResponse(ctx context.Cont
 	return ParseRecordCustomerPaymentResponse(rsp)
 }
 
+// ListDataExportsWithResponse Ver las exportaciones de datos
+//
+// Las últimas exportaciones de la empresa, la más reciente primero.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/data-exports (the `ListDataExports` operationId).
+func (c *ClientWithResponses) ListDataExportsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListDataExportsResponse, error) {
+	rsp, err := c.ListDataExports(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListDataExportsResponse(rsp)
+}
+
+// RequestDataExportWithResponse Exportar todos los datos
+//
+// Pide una exportación completa, que se genera en segundo plano: queda `pending` y pasa a `ready` (o `failed`).
+// No incluye contraseñas, sesiones, enlaces de invitación ni el token del proveedor tecnológico.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/data-exports (the `RequestDataExport` operationId).
+func (c *ClientWithResponses) RequestDataExportWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*RequestDataExportResponse, error) {
+	rsp, err := c.RequestDataExport(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRequestDataExportResponse(rsp)
+}
+
+// DownloadDataExportWithResponse Descargar una exportación
+//
+// Descarga el ZIP con el enlace firmado de `createDataExportLink`. No pide sesión: el enlace dice de qué empresa
+// y qué exportación es, y vence a los 15 minutos.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/data-exports/download (the `DownloadDataExport` operationId).
+func (c *ClientWithResponses) DownloadDataExportWithResponse(ctx context.Context, params *DownloadDataExportParams, reqEditors ...RequestEditorFn) (*DownloadDataExportResponse, error) {
+	rsp, err := c.DownloadDataExport(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDownloadDataExportResponse(rsp)
+}
+
+// CreateDataExportLinkWithResponse Pedir el enlace de descarga
+//
+// Un enlace firmado para descargar el ZIP, válido 15 minutos. El navegador lo abre directamente, sin la sesión;
+// cuando vence se pide otro.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/data-exports/{exportId}/link (the `CreateDataExportLink` operationId).
+func (c *ClientWithResponses) CreateDataExportLinkWithResponse(ctx context.Context, exportId ExportId, reqEditors ...RequestEditorFn) (*CreateDataExportLinkResponse, error) {
+	rsp, err := c.CreateDataExportLink(ctx, exportId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateDataExportLinkResponse(rsp)
+}
+
 // SendFeedbackWithBodyWithResponse Enviar un comentario
 //
 // Guarda el comentario del usuario con la pantalla en la que estaba y la versión de la app, y avisa al equipo de
@@ -32531,7 +33606,8 @@ func (c *ClientWithResponses) ListStockWithResponse(ctx context.Context, locatio
 
 // GetMeWithResponse Usuario actual
 //
-// El usuario autenticado, su empresa y sus permisos.
+// El usuario autenticado, su empresa y sus permisos. Mientras la cuenta se cierra, solo el dueño entra y
+// `account_closure` dice cuándo se borran los datos.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -33954,6 +35030,59 @@ func (c *ClientWithResponses) UpdateTenantWithResponse(ctx context.Context, body
 		return nil, err
 	}
 	return ParseUpdateTenantResponse(rsp)
+}
+
+// CancelTenantClosureWithResponse Cancelar el cierre de la cuenta
+//
+// La empresa vuelve a estar activa con todos sus datos, y sus usuarios recuperan el acceso.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /api/v1/tenant/closure (the `CancelTenantClosure` operationId).
+func (c *ClientWithResponses) CancelTenantClosureWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*CancelTenantClosureResponse, error) {
+	rsp, err := c.CancelTenantClosure(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCancelTenantClosureResponse(rsp)
+}
+
+// RequestTenantClosureWithBodyWithResponse Cerrar la cuenta de la empresa
+//
+// Empieza el cierre de la cuenta. Desde ese momento solo el dueño puede entrar, y solo para descargar sus datos
+// (`/data-exports`) o cancelar el cierre; los demás usuarios pierden el acceso en su siguiente request. Pasados 30
+// días se borran todos los datos de la empresa, incluidos sus documentos electrónicos: la ley obliga al comerciante
+// a conservarlos, por eso debe descargarlos antes. Pide escribir el nombre de la empresa y la contraseña del dueño,
+// cuyos intentos cuentan en el mismo límite que el ingreso. Una empresa de demostración no se puede cerrar.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/tenant/closure (the `RequestTenantClosure` operationId).
+func (c *ClientWithResponses) RequestTenantClosureWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RequestTenantClosureResponse, error) {
+	rsp, err := c.RequestTenantClosureWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRequestTenantClosureResponse(rsp)
+}
+
+// RequestTenantClosureWithResponse Cerrar la cuenta de la empresa
+//
+// Empieza el cierre de la cuenta. Desde ese momento solo el dueño puede entrar, y solo para descargar sus datos
+// (`/data-exports`) o cancelar el cierre; los demás usuarios pierden el acceso en su siguiente request. Pasados 30
+// días se borran todos los datos de la empresa, incluidos sus documentos electrónicos: la ley obliga al comerciante
+// a conservarlos, por eso debe descargarlos antes. Pide escribir el nombre de la empresa y la contraseña del dueño,
+// cuyos intentos cuentan en el mismo límite que el ingreso. Una empresa de demostración no se puede cerrar.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/tenant/closure (the `RequestTenantClosure` operationId).
+func (c *ClientWithResponses) RequestTenantClosureWithResponse(ctx context.Context, body RequestTenantClosureJSONRequestBody, reqEditors ...RequestEditorFn) (*RequestTenantClosureResponse, error) {
+	rsp, err := c.RequestTenantClosure(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRequestTenantClosureResponse(rsp)
 }
 
 // ListUnitsWithResponse Listar unidades de medida
@@ -36335,6 +37464,235 @@ func ParseRecordCustomerPaymentResponse(rsp *http.Response) (*RecordCustomerPaym
 			return nil, err
 		}
 		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest InternalError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListDataExportsResponse parses an HTTP response from a ListDataExportsWithResponse call
+func ParseListDataExportsResponse(rsp *http.Response) (*ListDataExportsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListDataExportsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DataExportList
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest InternalError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRequestDataExportResponse parses an HTTP response from a RequestDataExportWithResponse call
+func ParseRequestDataExportResponse(rsp *http.Response) (*RequestDataExportResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RequestDataExportResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest DataExport
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest InternalError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDownloadDataExportResponse parses an HTTP response from a DownloadDataExportWithResponse call
+func ParseDownloadDataExportResponse(rsp *http.Response) (*DownloadDataExportResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DownloadDataExportResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 410:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON410 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest InternalError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers DownloadDataExportResponse200Headers
+		if values := rsp.Header.Values("Content-Disposition"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Content-Disposition", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ContentDisposition = &value
+		}
+		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseCreateDataExportLinkResponse parses an HTTP response from a CreateDataExportLinkWithResponse call
+func ParseCreateDataExportLinkResponse(rsp *http.Response) (*CreateDataExportLinkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateDataExportLinkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DataExportLink
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest DataExportNotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 410:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON410 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest InternalError
@@ -42003,6 +43361,144 @@ func ParseUpdateTenantResponse(rsp *http.Response) (*UpdateTenantResponse, error
 		}
 		response.JSON500 = &dest
 
+	}
+
+	return response, nil
+}
+
+// ParseCancelTenantClosureResponse parses an HTTP response from a CancelTenantClosureWithResponse call
+func ParseCancelTenantClosureResponse(rsp *http.Response) (*CancelTenantClosureResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CancelTenantClosureResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest InternalError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRequestTenantClosureResponse parses an HTTP response from a RequestTenantClosureWithResponse call
+func ParseRequestTenantClosureResponse(rsp *http.Response) (*RequestTenantClosureResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RequestTenantClosureResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TenantClosure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest InternalError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers RequestTenantClosureResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil

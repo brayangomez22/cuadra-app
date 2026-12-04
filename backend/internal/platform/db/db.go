@@ -129,6 +129,23 @@ func (d *DB) WithTenantTx(ctx context.Context, tenantID uuid.UUID, fn func(pgx.T
 	})
 }
 
+// WithTenantSnapshot runs fn in a read-only transaction scoped to tenantID
+// that sees the database as of one instant (REPEATABLE READ): every query
+// of fn agrees with the others, however long it runs (a data export reads
+// each table in turn). It never joins an InTenantTx transaction.
+func (d *DB) WithTenantSnapshot(ctx context.Context, tenantID uuid.UUID, fn func(pgx.Tx) error) error {
+	if tenantID == uuid.Nil {
+		return ErrNoTenant
+	}
+	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	return pgx.BeginTxFunc(ctx, d.pool, opts, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT set_config('app.tenant_id', $1, true)", tenantID.String()); err != nil {
+			return fmt.Errorf("db: set tenant: %w", err)
+		}
+		return fn(tx)
+	})
+}
+
 // ambientKey is the context key of the transaction InTenantTx shares.
 type ambientKey struct{}
 

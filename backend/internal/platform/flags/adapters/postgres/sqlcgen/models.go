@@ -195,6 +195,25 @@ type CustomerSegment struct {
 	CreatedAt time.Time
 }
 
+type DataExport struct {
+	TenantID    uuid.UUID
+	ID          uuid.UUID
+	RequestedBy uuid.UUID
+	Status      string
+	RequestedAt time.Time
+	FinishedAt  pgtype.Timestamptz
+	ExpiresAt   pgtype.Timestamptz
+	Size        int64
+	Failure     string
+}
+
+type DataExportChunk struct {
+	TenantID uuid.UUID
+	ExportID uuid.UUID
+	Seq      int32
+	Content  []byte
+}
+
 type ElectronicDocument struct {
 	ID           uuid.UUID
 	TenantID     uuid.UUID
@@ -683,19 +702,22 @@ type SupplierPayment struct {
 }
 
 type Tenant struct {
-	ID               uuid.UUID
-	Name             string
-	Nit              string
-	Status           string
-	CreatedAt        time.Time
-	BusinessTemplate string
-	DefaultTaxRate   pgtype.Numeric
-	Demo             bool
-	Address          string
-	City             string
-	Phone            string
-	MunicipalityCode *string
-	AnalyticsConsent bool
+	ID                 uuid.UUID
+	Name               string
+	Nit                string
+	Status             string
+	CreatedAt          time.Time
+	BusinessTemplate   string
+	DefaultTaxRate     pgtype.Numeric
+	Demo               bool
+	Address            string
+	City               string
+	Phone              string
+	MunicipalityCode   *string
+	AnalyticsConsent   bool
+	ClosureRequestedAt pgtype.Timestamptz
+	ClosureRequestedBy pgtype.UUID
+	PurgeAfter         pgtype.Timestamptz
 }
 
 type TenantFeatureFlag struct {
@@ -711,6 +733,14 @@ type TenantModule struct {
 	ModuleID  string
 	EnabledAt time.Time
 	EnabledBy pgtype.UUID
+}
+
+type TenantPurge struct {
+	PurgedTenantID     uuid.UUID
+	ClosureRequestedBy uuid.UUID
+	ClosureRequestedAt time.Time
+	PurgedAt           time.Time
+	RowsDeleted        []byte
 }
 
 type UnitsOfMeasure struct {
